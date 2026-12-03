@@ -39,6 +39,37 @@ export interface Grant {
   permission: Permission;
 }
 
+export const POLICY_EFFECTS = ["allow", "deny"] as const;
+export type PolicyEffect = (typeof POLICY_EFFECTS)[number];
+
+/**
+ * A condition attached to a policy statement, e.g. `{ type: "ip_range", ... }`.
+ * The evaluator does not evaluate conditions: a statement with one may or
+ * may not apply, so it can only lead to UNKNOWN (see `evaluateAccess`).
+ */
+export interface PolicyCondition {
+  type: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Policy statement layered on top of grants. It applies to `subject` and,
+ * through transitive membership, to every member of it.
+ *
+ * - `allow` gives `permission` (and the weaker levels) like a grant does.
+ * - `deny` forbids `permission` and every stronger level: denying `write`
+ *   also denies `admin` but leaves `read` alone.
+ */
+export interface PolicyStatement {
+  id: string;
+  effect: PolicyEffect;
+  subject: string;
+  resource: string;
+  permission: Permission;
+  condition?: PolicyCondition;
+  description?: string;
+}
+
 export interface GraphSnapshot {
   principals: readonly Principal[];
   groups: readonly Group[];
@@ -46,6 +77,8 @@ export interface GraphSnapshot {
   resources: readonly Resource[];
   /** Optional so snapshots imported before grants existed stay valid. */
   grants?: readonly Grant[];
+  /** Optional policy statements; snapshots without them are grant-only. */
+  policies?: readonly PolicyStatement[];
 }
 
 export type NodeKind = "principal" | "group" | "resource";

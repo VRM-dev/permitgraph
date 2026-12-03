@@ -6,6 +6,7 @@ import type {
   MembershipEdge,
   NodeKind,
   Permission,
+  PolicyStatement,
   Principal,
   PrincipalKind,
   Resource,
@@ -64,6 +65,11 @@ export interface NormalizedGraph {
     memberships: number;
     grants: number;
   };
+  /**
+   * Policy statements sorted by id. Present only when the snapshot has
+   * some, so grant-only snapshots normalize exactly as before.
+   */
+  policies?: PolicyStatement[];
 }
 
 const NODE_KIND_ORDER: Record<NodeKind, number> = { principal: 0, group: 1, resource: 2 };
@@ -121,6 +127,8 @@ export function normalizeSnapshot(snapshot: GraphSnapshot): NormalizedGraph {
   }
   edges.sort(compareEdges);
 
+  const policies = [...graph.policies.values()].sort((a, b) => compare(a.id, b.id));
+
   return {
     nodes,
     edges,
@@ -131,6 +139,7 @@ export function normalizeSnapshot(snapshot: GraphSnapshot): NormalizedGraph {
       memberships,
       grants,
     },
+    ...(policies.length > 0 ? { policies } : {}),
   };
 }
 
@@ -155,7 +164,8 @@ export function toSnapshot(normalized: NormalizedGraph): GraphSnapshot {
     if (e.kind === "member_of") memberships.push({ member: e.from, group: e.to });
     else grants.push({ subject: e.from, resource: e.to, permission: e.permission });
   }
-  return { principals, groups, memberships, resources, grants };
+  const snapshot: GraphSnapshot = { principals, groups, memberships, resources, grants };
+  return normalized.policies?.length ? { ...snapshot, policies: normalized.policies.map((p) => ({ ...p })) } : snapshot;
 }
 
 function labelOf(id: string, displayName: string | undefined): string {
