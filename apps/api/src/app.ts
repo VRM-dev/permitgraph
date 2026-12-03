@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
-import type { GraphSnapshot } from "@permitgraph/evaluator";
+import { toSnapshot, type GraphSnapshot } from "@permitgraph/evaluator";
 import {
   WORKSPACE_ROLES,
   type Member,
@@ -15,6 +15,7 @@ import { can, type Action } from "./roles.js";
 import type { SnapshotStore } from "./snapshot-store.js";
 import { accessPaths, accessQuerySchema } from "./access-paths.js";
 import { NormalizedGraphCache, nodeNeighbourhood, searchNodes, searchQuerySchema } from "./graph-search.js";
+import { dryRunBody, dryRunProposal } from "./proposals.js";
 import { checkImport, importSnapshotBody, prepareSnapshot, SNAPSHOT_LIMITS, validateImportBody } from "./snapshots.js";
 import type { WorkspaceStore } from "./store.js";
 
@@ -241,6 +242,20 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { snapshot, graph } = await readGraph(request, workspaceId, snapshotId);
     const access = graphCache.accessGraph(snapshot.id, snapshot.graph);
     return { snapshotId: snapshot.id, ...accessPaths(graph, access, query) };
+  });
+
+  /**
+   * Dry run of a change proposal (memberships, grants and policy statements
+   * added or removed) against one snapshot: which principals lose, gain or
+   * keep access through other paths, and where decisions become or stop
+   * being UNKNOWN. The snapshot is immutable and nothing is written, so any
+   * member of the workspace may run it.
+   */
+  app.post("/workspaces/:workspaceId/snapshots/:snapshotId/proposals/dry-run", async (request) => {
+    const { workspaceId, snapshotId } = snapshotParams.parse(request.params);
+    const body = dryRunBody.parse(request.body);
+    const { snapshot, graph } = await readGraph(request, workspaceId, snapshotId);
+    return { snapshotId: snapshot.id, ...dryRunProposal(toSnapshot(graph), body) };
   });
 
   return app;

@@ -15,6 +15,7 @@ export const SNAPSHOT_LIMITS = {
   nodesPerKind: 10_000,
   memberships: 50_000,
   grants: 100_000,
+  policies: 10_000,
   /** Issues listed in a validation report; the totals are always complete. */
   reportIssues: 100,
   bodyBytes: 8 * 1024 * 1024,
@@ -22,6 +23,23 @@ export const SNAPSHOT_LIMITS = {
 
 const nodeId = z.string().min(1).max(200);
 const displayName = z.string().max(200).optional();
+
+/**
+ * One policy statement. Effect, permission and the condition's `type` are
+ * checked by the evaluator, so bad values are reported with their path like
+ * any other graph error. Conditions are kept as given and never evaluated.
+ */
+export const policySchema = z
+  .object({
+    id: nodeId,
+    effect: z.string().min(1).max(16),
+    subject: nodeId,
+    resource: nodeId,
+    permission: z.string().min(1).max(32),
+    condition: z.object({ type: z.unknown() }).passthrough().optional(),
+    description: z.string().max(500).optional(),
+  })
+  .strict();
 
 export const graphSchema = z
   .object({
@@ -39,6 +57,7 @@ export const graphSchema = z
       .array(z.object({ subject: nodeId, resource: nodeId, permission: z.string().min(1).max(32) }).strict())
       .max(SNAPSHOT_LIMITS.grants)
       .optional(),
+    policies: z.array(policySchema).max(SNAPSHOT_LIMITS.policies).optional(),
   })
   .strict();
 

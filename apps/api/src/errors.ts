@@ -10,6 +10,7 @@ export type ErrorCode =
   | "INVALID_SNAPSHOT"
   | "UNKNOWN_SUBJECT"
   | "UNKNOWN_RESOURCE"
+  | "INVALID_PROPOSAL"
   | "INTERNAL";
 
 export class HttpError extends Error {

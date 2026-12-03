@@ -88,6 +88,29 @@ instead of a guess: a conditional deny on access nobody has anyway is still
 `DENY`. `UNKNOWN` means "the snapshot does not say"; it is never reported as
 `DENY`, because a reviewer must not read missing policy data as a refusal.
 
+### Change proposals
+
+`applyChanges(snapshot, changes)` returns a copy of the snapshot with
+memberships, grants and policy statements added or removed
+(`remove_membership`, `add_membership`, `remove_grant`, `add_grant`,
+`remove_policy`, `add_policy`). Changes apply in order, each against the
+state the earlier ones left. The first one that does not apply throws a
+`ProposalError` with its `index` and a `code`: `EMPTY_PROPOSAL`,
+`CHANGE_TARGET_MISSING` (removing something that is not there, including an
+inherited membership that is not a direct edge), `CHANGE_ALREADY_PRESENT` or
+`INVALID_CHANGE` (unknown ids, permission, effect or condition).
+
+`simulateChange(snapshot, changes, { maxRecords? })` is the dry run: it
+compares `evaluateAccess` before and after for every principal, resource and
+permission level the changes can reach, and returns one record per level
+whose outcome or evidence changed: `LOST`, `GAINED`, `RETAINED` (still
+allowed, but the grant paths or allow statements behind it changed, e.g. an
+alternate grant now carries it), `NOW_UNKNOWN` and `NO_LONGER_UNKNOWN`, each
+with the before and after decision. `summary` totals are complete even when
+`records` is capped (default 500). Only principals are reported; a principal
+is compared on the resources held by groups it joins or leaves and on the
+resource of any changed grant or statement whose subject it reaches.
+
 Tests use two synthetic snapshots: `test/fixtures/tiny-org.ts` and the
 40-identity `test/fixtures/sample-org.ts` (34 users, 6 service accounts,
 nested groups and grants on six repositories). `test/policy-precedence.test.ts`

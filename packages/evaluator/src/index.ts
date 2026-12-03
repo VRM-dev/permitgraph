@@ -25,3 +25,13 @@ export { grantEdgeId, memberOfEdgeId, normalizeSnapshot, toSnapshot } from "./no
 export type { EdgeKind, GrantEdge, GraphEdge, GraphNode, MemberOfEdge, NormalizedGraph } from "./normalize.js";
 export { validateSnapshot } from "./validate.js";
 export type { GraphIssue, GraphWarningCode, IssueSeverity, ValidateOptions, ValidationReport } from "./validate.js";
+export { applyChanges, CHANGE_OPERATIONS, IMPACT_CHANGES, ProposalError, simulateChange } from "./proposals.js";
+export type {
+  ChangeOperation,
+  DecisionSummary,
+  ImpactChange,
+  ImpactRecord,
+  ImpactReport,
+  ProposalErrorCode,
+  SimulateOptions,
+} from "./proposals.js";
