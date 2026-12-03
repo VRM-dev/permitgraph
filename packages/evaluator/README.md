@@ -56,9 +56,66 @@ first, then shortest. Membership cycles are not followed twice. `maxPaths`
 `truncated`; `effective` and `outcome` come from plain reachability and stay
 exact. Unknown ids throw `UNKNOWN_SUBJECT` / `UNKNOWN_RESOURCE`.
 
+### Policy statements and decisions
+
+A snapshot may also list `policies`: `{ id, effect: "allow" | "deny",
+subject, resource, permission, condition?, description? }`. A statement
+applies to its subject and every transitive member of it. An allow covers its
+level and the weaker ones (allow `write` also allows `read`); a deny covers
+its level and the stronger ones (deny `write` also denies `admin`, not
+`read`). `buildGraph` and `validateSnapshot` reject repeated ids
+(`DUPLICATE_POLICY_ID`), other effects (`INVALID_EFFECT`), unknown subjects
+and resources, other permissions and conditions without a `type`
+(`INVALID_CONDITION`).
+
+`evaluateAccess(graph, subject, resource, permission)` returns `ALLOW`,
+`DENY` or `UNKNOWN`, with a `reason`, a one-sentence `explanation`, the
+statements that `decidedBy` it, every matching statement (with the
+membership chain that reaches it) and the grant evidence from
+`explainAccess`. Precedence, first match wins:
+
+| # | Situation | Decision | `reason` |
+| --- | --- | --- | --- |
+| 1 | An unconditional deny applies | DENY | `EXPLICIT_DENY` |
+| 2 | A conditional deny applies and something else would allow (or might) | UNKNOWN | `CONDITIONAL_DENY` |
+| 3 | A grant or an unconditional allow gives the permission | ALLOW | `ALLOWED` |
+| 4 | Only conditional allows could give it | UNKNOWN | `CONDITIONAL_ALLOW` |
+| 5 | Nothing gives it | DENY | `NO_MATCHING_ALLOW` |
+
+Conditions are never evaluated. A conditional statement only matters when
+its condition could change the answer, and then the result is `UNKNOWN`
+instead of a guess: a conditional deny on access nobody has anyway is still
+`DENY`. `UNKNOWN` means "the snapshot does not say"; it is never reported as
+`DENY`, because a reviewer must not read missing policy data as a refusal.
+
+### Change proposals
+
+`applyChanges(snapshot, changes)` returns a copy of the snapshot with
+memberships, grants and policy statements added or removed
+(`remove_membership`, `add_membership`, `remove_grant`, `add_grant`,
+`remove_policy`, `add_policy`). Changes apply in order, each against the
+state the earlier ones left. The first one that does not apply throws a
+`ProposalError` with its `index` and a `code`: `EMPTY_PROPOSAL`,
+`CHANGE_TARGET_MISSING` (removing something that is not there, including an
+inherited membership that is not a direct edge), `CHANGE_ALREADY_PRESENT` or
+`INVALID_CHANGE` (unknown ids, permission, effect or condition).
+
+`simulateChange(snapshot, changes, { maxRecords? })` is the dry run: it
+compares `evaluateAccess` before and after for every principal, resource and
+permission level the changes can reach, and returns one record per level
+whose outcome or evidence changed: `LOST`, `GAINED`, `RETAINED` (still
+allowed, but the grant paths or allow statements behind it changed, e.g. an
+alternate grant now carries it), `NOW_UNKNOWN` and `NO_LONGER_UNKNOWN`, each
+with the before and after decision. `summary` totals are complete even when
+`records` is capped (default 500). Only principals are reported; a principal
+is compared on the resources held by groups it joins or leaves and on the
+resource of any changed grant or statement whose subject it reaches.
+
 Tests use two synthetic snapshots: `test/fixtures/tiny-org.ts` and the
 40-identity `test/fixtures/sample-org.ts` (34 users, 6 service accounts,
-nested groups and grants on six repositories).
+nested groups and grants on six repositories). `test/policy-precedence.test.ts`
+layers policy statements on the sample and holds the golden cases for every
+decision and reason.
 
 ```sh
 pnpm --filter @permitgraph/evaluator test

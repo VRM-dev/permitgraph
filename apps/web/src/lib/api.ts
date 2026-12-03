@@ -1,5 +1,7 @@
 import type {
   AccessExplanation,
+  ChangeOperation,
+  DryRunResult,
   NodeKind,
   NodeNeighbourhood,
   NodeSearchResult,
@@ -14,6 +16,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Extra fields of the error envelope, such as `changeIndex` for `INVALID_PROPOSAL`. */
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -57,35 +61,47 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
  * the API URL and the dev identity never reach the browser.
  */
 export function createApiClient(config: ApiConfig, fetchImpl: FetchLike = fetch) {
-  async function get<T>(segments: readonly string[], query: Record<string, string | number | undefined> = {}) {
+  async function request<T>(
+    segments: readonly string[],
+    query: Record<string, string | number | undefined> = {},
+    body?: unknown,
+  ): Promise<T> {
     const url = new URL(`${config.baseUrl}/${segments.map(encodeURIComponent).join("/")}`);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== "") url.searchParams.set(key, String(value));
     }
 
+    const headers: Record<string, string> = { accept: "application/json", "x-permitgraph-user": config.userId };
+    if (body !== undefined) headers["content-type"] = "application/json";
     let response: Response;
     try {
       response = await fetchImpl(url.toString(), {
-        headers: { accept: "application/json", "x-permitgraph-user": config.userId },
+        method: body === undefined ? "GET" : "POST",
+        headers,
         cache: "no-store",
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new ApiError(502, "API_UNREACHABLE", `Cannot reach the API at ${config.baseUrl}: ${reason}`);
     }
 
-    const body: unknown = await response.json().catch(() => undefined);
+    const json: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
-      const envelope = (body as { error?: { code?: unknown; message?: unknown } } | undefined)?.error;
+      const envelope = (json as { error?: Record<string, unknown> } | undefined)?.error;
+      const { code, message, ...details } = envelope ?? {};
       throw new ApiError(
         response.status,
-        typeof envelope?.code === "string" ? envelope.code : `HTTP_${response.status}`,
-        typeof envelope?.message === "string" ? envelope.message : `API returned ${response.status}`,
+        typeof code === "string" ? code : `HTTP_${response.status}`,
+        typeof message === "string" ? message : `API returned ${response.status}`,
+        details,
       );
     }
-    if (body === undefined) throw new ApiError(502, "BAD_RESPONSE", "API returned a response that is not JSON");
-    return body as T;
+    if (json === undefined) throw new ApiError(502, "BAD_RESPONSE", "API returned a response that is not JSON");
+    return json as T;
   }
+
+  const get = <T>(segments: readonly string[], query: Record<string, string | number | undefined> = {}) => request<T>(segments, query);
 
   return {
     async listWorkspaces(): Promise<Workspace[]> {
@@ -113,6 +129,18 @@ export function createApiClient(config: ApiConfig, fetchImpl: FetchLike = fetch)
         subject: params.subject,
         resource: params.resource,
         permission: params.permission,
+      });
+    },
+    /** Before/after impact of a change proposal; the API stores nothing. */
+    dryRunProposal(
+      workspaceId: string,
+      snapshotId: string,
+      changes: readonly ChangeOperation[],
+      maxRecords?: number,
+    ): Promise<DryRunResult> {
+      return request(["workspaces", workspaceId, "snapshots", snapshotId, "proposals", "dry-run"], {}, {
+        changes,
+        ...(maxRecords === undefined ? {} : { maxRecords }),
       });
     },
   };

@@ -1,5 +1,14 @@
-import { PERMISSIONS } from "./model.js";
-import type { Grant, Group, GraphSnapshot, MembershipEdge, NodeKind, Principal, Resource } from "./model.js";
+import { PERMISSIONS, POLICY_EFFECTS } from "./model.js";
+import type {
+  Grant,
+  Group,
+  GraphSnapshot,
+  MembershipEdge,
+  NodeKind,
+  PolicyStatement,
+  Principal,
+  Resource,
+} from "./model.js";
 
 export type GraphErrorCode =
   | "DUPLICATE_ID"
@@ -7,7 +16,10 @@ export type GraphErrorCode =
   | "UNKNOWN_GROUP"
   | "UNKNOWN_SUBJECT"
   | "UNKNOWN_RESOURCE"
-  | "INVALID_PERMISSION";
+  | "INVALID_PERMISSION"
+  | "DUPLICATE_POLICY_ID"
+  | "INVALID_EFFECT"
+  | "INVALID_CONDITION";
 
 export class GraphError extends Error {
   readonly code: GraphErrorCode;
@@ -37,6 +49,10 @@ export interface AccessGraph {
   readonly grantsOn: ReadonlyMap<string, readonly Grant[]>;
   /** subject id -> grants it holds directly, duplicates removed, in input order */
   readonly grantsHeldBy: ReadonlyMap<string, readonly Grant[]>;
+  /** policy id -> statement */
+  readonly policies: ReadonlyMap<string, PolicyStatement>;
+  /** resource id -> policy statements on it, in input order */
+  readonly policiesOn: ReadonlyMap<string, readonly PolicyStatement[]>;
   kindOf(id: string): NodeKind | undefined;
 }
 
@@ -87,6 +103,15 @@ export function buildGraph(snapshot: GraphSnapshot): AccessGraph {
     append(grantsHeldBy, grant.subject, copy);
   }
 
+  const policies = new Map<string, PolicyStatement>();
+  const policiesOn = new Map<string, PolicyStatement[]>();
+  for (const statement of snapshot.policies ?? []) {
+    validatePolicy(statement, kinds, policies);
+    const copy = copyPolicy(statement);
+    policies.set(copy.id, copy);
+    append(policiesOn, copy.resource, copy);
+  }
+
   return {
     principals,
     groups,
@@ -95,6 +120,8 @@ export function buildGraph(snapshot: GraphSnapshot): AccessGraph {
     groupsOf,
     grantsOn,
     grantsHeldBy,
+    policies,
+    policiesOn,
     kindOf: (id) => kinds.get(id),
   };
 }
@@ -124,6 +151,93 @@ function validateGrant(grant: Grant, kinds: ReadonlyMap<string, NodeKind>): void
       `Grant to "${grant.subject}" on "${grant.resource}" has unsupported permission "${grant.permission}"`,
     );
   }
+}
+
+function validatePolicy(
+  statement: PolicyStatement,
+  kinds: ReadonlyMap<string, NodeKind>,
+  seen: ReadonlyMap<string, PolicyStatement>,
+): void {
+  const problem = policyProblems(statement, kinds, seen)[0];
+  if (problem) throw new GraphError(problem.code, problem.ref, problem.message);
+}
+
+/**
+ * Every problem with one policy statement, in field order. Shared with
+ * `validateSnapshot` so both agree on what is valid.
+ */
+export function policyProblems(
+  statement: PolicyStatement,
+  kinds: ReadonlyMap<string, NodeKind>,
+  seenIds: { has(id: string): boolean },
+): Array<{ code: GraphErrorCode; ref: string; field: string; message: string }> {
+  const problems: Array<{ code: GraphErrorCode; ref: string; field: string; message: string }> = [];
+  if (seenIds.has(statement.id)) {
+    problems.push({ code: "DUPLICATE_POLICY_ID", ref: statement.id, field: "id", message: `Policy id "${statement.id}" is used more than once` });
+  }
+  if (!(POLICY_EFFECTS as readonly string[]).includes(statement.effect)) {
+    problems.push({
+      code: "INVALID_EFFECT",
+      ref: String(statement.effect),
+      field: "effect",
+      message: `Policy "${statement.id}" has unsupported effect "${String(statement.effect)}"`,
+    });
+  }
+  const subjectKind = kinds.get(statement.subject);
+  if (subjectKind !== "principal" && subjectKind !== "group") {
+    problems.push({
+      code: "UNKNOWN_SUBJECT",
+      ref: statement.subject,
+      field: "subject",
+      message: `Policy "${statement.id}" names unknown subject "${statement.subject}"`,
+    });
+  }
+  if (kinds.get(statement.resource) !== "resource") {
+    problems.push({
+      code: "UNKNOWN_RESOURCE",
+      ref: statement.resource,
+      field: "resource",
+      message: `Policy "${statement.id}" points to unknown resource "${statement.resource}"`,
+    });
+  }
+  if (!(PERMISSIONS as readonly string[]).includes(statement.permission)) {
+    problems.push({
+      code: "INVALID_PERMISSION",
+      ref: String(statement.permission),
+      field: "permission",
+      message: `Policy "${statement.id}" has unsupported permission "${String(statement.permission)}"`,
+    });
+  }
+  const { condition } = statement;
+  if (
+    condition !== undefined &&
+    (condition === null || typeof condition !== "object" || Array.isArray(condition) || typeof condition.type !== "string" || condition.type === "")
+  ) {
+    problems.push({
+      code: "INVALID_CONDITION",
+      ref: statement.id,
+      field: "condition",
+      message: `Policy "${statement.id}" has a condition without a "type"`,
+    });
+  }
+  return problems;
+}
+
+function copyPolicy(statement: PolicyStatement): PolicyStatement {
+  return {
+    id: statement.id,
+    effect: statement.effect,
+    subject: statement.subject,
+    resource: statement.resource,
+    permission: statement.permission,
+    ...(statement.condition !== undefined ? { condition: structuredCopy(statement.condition) } : {}),
+    ...(statement.description !== undefined ? { description: statement.description } : {}),
+  };
+}
+
+/** Plain-data deep copy, so later edits to the input cannot change the graph. */
+function structuredCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 function append<T>(map: Map<string, T[]>, key: string, value: T): void {

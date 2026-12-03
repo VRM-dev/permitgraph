@@ -88,4 +88,31 @@ describe("createApiClient", () => {
       message: expect.stringContaining("http://api.test"),
     });
   });
+
+  it("posts a proposal dry run as JSON", async () => {
+    const { impl, calls } = fakeFetch(200, { snapshotId: "s1", dryRun: true, records: [] });
+    const changes = [{ op: "remove_membership", member: "p-contractor", group: "g-contractors" }] as const;
+    await createApiClient(config, impl).dryRunProposal("w1", "s1", changes);
+    expect(calls[0]?.url).toBe("http://api.test/workspaces/w1/snapshots/s1/proposals/dry-run");
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.headers).toMatchObject({ "content-type": "application/json", "x-permitgraph-user": "u-vera" });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ changes });
+  });
+
+  it("keeps extra error envelope fields as details", async () => {
+    const { impl } = fakeFetch(422, {
+      error: { code: "INVALID_PROPOSAL", message: "Change 1 (remove_grant): missing", reason: "CHANGE_TARGET_MISSING", changeIndex: 0 },
+    });
+    await expect(
+      createApiClient(config, impl).dryRunProposal("w1", "s1", [{ op: "remove_policy", id: "pol-x" }]),
+    ).rejects.toMatchObject({ status: 422, code: "INVALID_PROPOSAL", details: { reason: "CHANGE_TARGET_MISSING", changeIndex: 0 } });
+  });
+
+  it("sends GET requests without a body", async () => {
+    const { impl, calls } = fakeFetch(200, { workspaces: [] });
+    await createApiClient(config, impl).listWorkspaces();
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(calls[0]?.init?.body).toBeUndefined();
+    expect(calls[0]?.init?.headers).not.toHaveProperty("content-type");
+  });
 });

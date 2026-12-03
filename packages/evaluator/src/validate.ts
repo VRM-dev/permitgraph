@@ -1,3 +1,4 @@
+import { policyProblems } from "./graph.js";
 import type { GraphErrorCode } from "./graph.js";
 import { PERMISSIONS } from "./model.js";
 import type { GraphSnapshot, NodeKind } from "./model.js";
@@ -115,6 +116,14 @@ export function validateSnapshot(snapshot: GraphSnapshot, options: ValidateOptio
       );
     }
     seenGrants.add(key);
+  });
+
+  const policyIds = new Set<string>();
+  (snapshot.policies ?? []).forEach((statement, i) => {
+    for (const p of policyProblems(statement, kinds, policyIds)) {
+      errors.push(issue("error", p.code, p.ref, `policies[${i}].${p.field}`, p.message));
+    }
+    policyIds.add(statement.id);
   });
 
   const all = [...errors, ...warnings];

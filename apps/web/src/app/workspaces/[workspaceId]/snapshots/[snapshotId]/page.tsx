@@ -4,6 +4,7 @@ import { KindBadge, MatchBadge } from "../../../../../components/badges";
 import { NeighbourhoodGraph } from "../../../../../components/neighbourhood-graph";
 import { NodeDetails } from "../../../../../components/node-details";
 import { accessHref, accessPath } from "../../../../../lib/access-url";
+import { proposalPath } from "../../../../../lib/proposal-text";
 import { ApiError, apiConfig, createApiClient } from "../../../../../lib/api";
 import { PAGE_SIZE, explorerHref, explorerPath, parseExplorerState } from "../../../../../lib/explorer-url";
 import { layoutNeighbourhood } from "../../../../../lib/neighbourhood-layout";
@@ -75,7 +76,7 @@ export default async function ExplorerPage({ params, searchParams }: Props) {
       <p className="muted">
         {snapshot.counts.principals} principals · {snapshot.counts.groups} groups · {snapshot.counts.resources} resources ·{" "}
         {snapshot.counts.memberships} memberships · {snapshot.counts.grants} grants ·{" "}
-        <a href={inspector}>Trace access paths</a>
+        <a href={inspector}>Trace access paths</a> · <a href={proposalPath(workspaceId, snapshotId)}>Preview a change</a>
       </p>
 
       <div className="explorer">

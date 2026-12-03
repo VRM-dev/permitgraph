@@ -13,6 +13,7 @@ works with plain links and forms.
 | `/workspaces/:workspaceId` | The workspace's snapshots with node and edge counts |
 | `/workspaces/:workspaceId/snapshots/:snapshotId` | Graph explorer |
 | `/workspaces/:workspaceId/snapshots/:snapshotId/access` | Access-path inspector |
+| `/workspaces/:workspaceId/snapshots/:snapshotId/proposals` | Change preview: before/after diff of a proposal |
 
 ## Graph explorer
 
@@ -43,6 +44,31 @@ Every node links back to the explorer. From the explorer, a selected principal
 or group links to "Trace its access" and a resource to "Trace who can reach
 it". Subject, resource and permission live in the URL.
 
+## Change preview
+
+Type a proposal, one change per line (`#` starts a comment):
+
+```
+remove membership <member> <group>
+add membership <member> <group>
+remove grant <subject> <resource> <permission>
+add grant <subject> <resource> <permission>
+remove policy <id>
+add allow|deny <id> <subject> <resource> <permission> [if <condition>]
+```
+
+The page sends the changes to the API's dry-run route and shows the result
+without storing anything: a one-line verdict (how many principals lose, gain
+or keep access, and where answers become UNKNOWN), how many decisions were
+compared, the content hash the resulting snapshot would get, and one row per
+principal, resource and permission level with the change and the decision
+*before* and *after* side by side (ALLOW/DENY/UNKNOWN, the deciding reason and
+the evaluator's explanation). Links above the table narrow it to one kind of
+change. Lines that cannot be read, and changes the API refuses (for example
+removing a grant that is not there), are reported with their line number. The
+proposal text and the filter live in the URL, so a preview can be shared in a
+review. The explorer links to it as "Preview a change".
+
 ## Configuration
 
 Set in `apps/web/.env.local` or the environment:
@@ -60,5 +86,5 @@ There is no sign-in yet; the UI acts as that one user. With the synthetic seed,
 ```sh
 pnpm --filter @permitgraph/api dev     # API on :3001 (needs PostgreSQL and the seed)
 pnpm --filter @permitgraph/web dev     # http://localhost:3000
-pnpm --filter @permitgraph/web test    # Vitest: API client, URL state, layout, SVG and path rendering
+pnpm --filter @permitgraph/web test    # Vitest: API client, URL state, proposal syntax, layout, SVG, path and diff rendering
 ```

@@ -32,10 +32,11 @@ don't reveal anything across tenants.
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/nodes` | Node search: `q`, `kind`, `type`, `limit` (≤100, default 25), `offset` |
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/nodes/:nodeId` | One node with its incoming and outgoing edges |
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/access` | Access paths: `subject`, `resource`, `permission` (optional), `limit` (≤50, default 20) |
+| POST | `/workspaces/:workspaceId/snapshots/:snapshotId/proposals/dry-run` | `{ changes, maxRecords? }`; any member; before/after impact of a change proposal, stores nothing; `422 INVALID_PROPOSAL` |
 
 Errors use one envelope: `{ "error": { "code": "...", "message": "..." } }`.
 `422 INVALID_SNAPSHOT` adds `errorCount`, `warningCount`, `issues` and
-`truncated` to it.
+`truncated` to it; `422 INVALID_PROPOSAL` adds `reason` and `changeIndex`.
 
 There is no sign-in yet. During development the caller is identified by the
 `x-permitgraph-user` header, holding the id of an existing user.
@@ -163,4 +164,42 @@ transitive (a member of a group holds the grants of every group above it) and
 - Unknown ids are `404` with `UNKNOWN_SUBJECT` or `UNKNOWN_RESOURCE`, so a typo
   is never reported as "no access". Viewers can use it; other workspaces'
   snapshots are `404`.
-- These are grants only: there are no deny rules or conditions yet.
+- These are grants only. Policy statements (below) are applied by the
+  evaluator's `evaluateAccess` and by proposal dry runs.
+
+## Change proposals (dry run)
+
+Snapshots may carry optional `policies` (`{ id, effect: "allow" | "deny",
+subject, resource, permission, condition?, description? }`), validated on
+import like the rest of the graph (see the evaluator README for precedence).
+
+`POST …/snapshots/:snapshotId/proposals/dry-run` previews a change without
+touching the snapshot:
+
+```
+{ "changes": [{ "op": "remove_membership", "member": "p-contractor", "group": "g-contractors" }],
+  "maxRecords": 200 }
+```
+
+Operations: `remove_membership` / `add_membership` (`member`, `group`),
+`remove_grant` / `add_grant` (`subject`, `resource`, `permission`),
+`remove_policy` (`id`) and `add_policy` (`policy`). Up to 50 changes, applied
+in order. The response lists one record per principal, resource and
+permission level whose outcome or evidence changed:
+
+| `change` | Meaning |
+|---|---|
+| `LOST` | Allowed before, denied after |
+| `GAINED` | Denied before, allowed after |
+| `RETAINED` | Allowed before and after, but through other grants or statements (e.g. an alternate grant) |
+| `NOW_UNKNOWN` | A conditional statement now decides, so the answer is UNKNOWN |
+| `NO_LONGER_UNKNOWN` | Was UNKNOWN, now ALLOW or DENY |
+
+Each record has `before` and `after` (`decision`, `reason`, `explanation`).
+`summary` counts every record even when `records` is cut at `maxRecords`
+(default 200, ≤1000; `truncated` is then true), `scope` says how many
+principals, resources and decisions were compared, `nodes` gives labels and
+`resultHash` is the content hash an import of the resulting graph would get.
+A change that does not apply is `422 INVALID_PROPOSAL` with `reason`
+(`CHANGE_TARGET_MISSING`, `CHANGE_ALREADY_PRESENT`, `INVALID_CHANGE`) and the
+zero-based `changeIndex`. Proposals are not stored yet.
