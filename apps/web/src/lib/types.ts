@@ -104,3 +104,60 @@ export interface AccessExplanation {
   /** Every node on the listed paths, for labels. */
   nodes: GraphNode[];
 }
+
+export type PolicyEffect = "allow" | "deny";
+
+export interface PolicyStatement {
+  id: string;
+  effect: PolicyEffect;
+  subject: string;
+  resource: string;
+  permission: Permission;
+  condition?: { type: string };
+  description?: string;
+}
+
+/** One edit in a change proposal, as the dry-run route accepts it. */
+export type ChangeOperation =
+  | { op: "remove_membership"; member: string; group: string }
+  | { op: "add_membership"; member: string; group: string }
+  | { op: "remove_grant"; subject: string; resource: string; permission: Permission }
+  | { op: "add_grant"; subject: string; resource: string; permission: Permission }
+  | { op: "remove_policy"; id: string }
+  | { op: "add_policy"; policy: PolicyStatement };
+
+export type Decision = "ALLOW" | "DENY" | "UNKNOWN";
+export type DecisionReason = "EXPLICIT_DENY" | "CONDITIONAL_DENY" | "ALLOWED" | "CONDITIONAL_ALLOW" | "NO_MATCHING_ALLOW";
+
+export type ImpactChange = "LOST" | "GAINED" | "RETAINED" | "NOW_UNKNOWN" | "NO_LONGER_UNKNOWN";
+export const IMPACT_CHANGES: readonly ImpactChange[] = ["LOST", "GAINED", "RETAINED", "NOW_UNKNOWN", "NO_LONGER_UNKNOWN"];
+
+export interface DecisionSummary {
+  decision: Decision;
+  reason: DecisionReason;
+  explanation: string;
+}
+
+export interface ImpactRecord {
+  subject: string;
+  resource: string;
+  permission: Permission;
+  change: ImpactChange;
+  before: DecisionSummary;
+  after: DecisionSummary;
+}
+
+export interface DryRunResult {
+  snapshotId: string;
+  dryRun: true;
+  changes: ChangeOperation[];
+  /** Content hash an import of the resulting graph would get. */
+  resultHash: string;
+  scope: { principals: number; resources: number; decisions: number };
+  summary: Record<ImpactChange, number> & { affectedPrincipals: number };
+  records: ImpactRecord[];
+  totalRecords: number;
+  truncated: boolean;
+  /** Every subject and resource named in `records`, for labels. */
+  nodes: GraphNode[];
+}
