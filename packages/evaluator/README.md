@@ -88,6 +88,11 @@ instead of a guess: a conditional deny on access nobody has anyway is still
 `DENY`. `UNKNOWN` means "the snapshot does not say"; it is never reported as
 `DENY`, because a reviewer must not read missing policy data as a refusal.
 
+`docs/evaluator/conformance.md` lists the conformance cases (CF-01 to
+CF-20), the condition forms that are kept but never evaluated, and the
+statement forms an import refuses; `test/conformance.test.ts` checks the
+evaluator and that page against the same fixture.
+
 ### Change proposals
 
 `applyChanges(snapshot, changes)` returns a copy of the snapshot with
