@@ -3,6 +3,7 @@ import type { FastifyInstance, InjectOptions } from "fastify";
 import type { GraphSnapshot } from "@permitgraph/evaluator";
 import { reorder, sampleOrg } from "../../../packages/evaluator/test/fixtures/sample-org.js";
 import { buildApp, USER_HEADER } from "../src/app.js";
+import { SNAPSHOT_LIMITS } from "../src/snapshots.js";
 import { InMemorySnapshotStore } from "../src/memory-snapshot-store.js";
 import { InMemoryWorkspaceStore } from "../src/memory-store.js";
 import { seed } from "../src/seed.js";
@@ -165,5 +166,91 @@ describe("rejected imports", () => {
     expect(error.errorCount).toBe(150);
     expect(error.issues).toHaveLength(100);
     expect(error.truncated).toBe(true);
+  });
+});
+
+/** `u-0` in `g-0`, `g-i` in `g-(i+1)`, the last group holds read on `repo`. */
+function nestedChain(groups: number, extraGroups: string[] = [], loopBack = false): GraphSnapshot {
+  const memberships = [{ member: "u-0", group: "g-0" }];
+  for (let i = 0; i + 1 < groups; i++) memberships.push({ member: `g-${i}`, group: `g-${i + 1}` });
+  if (loopBack) memberships.push({ member: `g-${groups - 1}`, group: "g-0" });
+  return {
+    principals: [{ id: "u-0", kind: "user" }],
+    groups: [...Array.from({ length: groups }, (_, i) => ({ id: `g-${i}` })), ...extraGroups.map((id) => ({ id }))],
+    memberships,
+    resources: [{ id: "repo", kind: "repository" }],
+    grants: [{ subject: `g-${groups - 1}`, resource: "repo", permission: "read" }],
+  };
+}
+
+describe("oversized and deeply nested imports", () => {
+  it("refuses nesting deeper than the limit with 422 and stores nothing", async () => {
+    const deep = nestedChain(SNAPSHOT_LIMITS.nestingDepth + 1);
+    const res = await importGraph("u-olivia", acmeId, "too deep", deep);
+    expect(res.statusCode).toBe(422);
+    const { error } = res.json();
+    expect(error.code).toBe("INVALID_SNAPSHOT");
+    expect(error.issues).toEqual([
+      expect.objectContaining({ code: "NESTING_TOO_DEEP", ref: "g-0", path: "memberships" }),
+    ]);
+    expect(await snapshots.listSnapshots(acmeId)).toHaveLength(1);
+
+    const dry = await validate("u-olivia", acmeId, deep);
+    expect(dry.statusCode).toBe(200);
+    expect(dry.json().report).toMatchObject({ valid: false, errorCount: 1 });
+  });
+
+  it("accepts nesting exactly at the limit and explains its full path", async () => {
+    const res = await importGraph("u-olivia", acmeId, "at the limit", nestedChain(SNAPSHOT_LIMITS.nestingDepth));
+    expect(res.statusCode).toBe(201);
+    const id = res.json().snapshot.id;
+    const access = await app.inject({
+      method: "GET",
+      url: `/workspaces/${acmeId}/snapshots/${id}/access?subject=u-0&resource=repo`,
+      headers: as("u-olivia"),
+    });
+    expect(access.statusCode).toBe(200);
+    expect(access.json()).toMatchObject({ outcome: "GRANTED", totalPaths: 1, truncated: false });
+  });
+
+  it("stores membership cycles and evaluates them", async () => {
+    const res = await importGraph("u-olivia", acmeId, "cycle", nestedChain(12, [], true));
+    expect(res.statusCode).toBe(201);
+    const id = res.json().snapshot.id;
+    const findings = await app.inject({ method: "GET", url: `/workspaces/${acmeId}/snapshots/${id}/findings`, headers: as("u-olivia") });
+    expect(findings.statusCode).toBe(200);
+  });
+
+  it("refuses a proposal that would nest past the limit", async () => {
+    const graph = nestedChain(SNAPSHOT_LIMITS.nestingDepth, ["g-extra"]);
+    const id = (await importGraph("u-olivia", acmeId, "almost", graph)).json().snapshot.id;
+    const url = `/workspaces/${acmeId}/snapshots/${id}/proposals/dry-run`;
+    const deeper = await post(url, "u-olivia", {
+      changes: [{ op: "add_membership", member: `g-${SNAPSHOT_LIMITS.nestingDepth - 1}`, group: "g-extra" }],
+    });
+    expect(deeper.statusCode).toBe(422);
+    expect(deeper.json().error).toMatchObject({ code: "INVALID_PROPOSAL", reason: "NESTING_TOO_DEEP", changeIndex: -1 });
+
+    const sideways = await post(url, "u-olivia", { changes: [{ op: "add_membership", member: "u-0", group: "g-extra" }] });
+    expect(sideways.statusCode).toBe(200);
+  });
+
+  it("rejects more nodes than allowed with 400 before validating", async () => {
+    const groups = Array.from({ length: SNAPSHOT_LIMITS.nodesPerKind + 1 }, (_, i) => ({ id: `g-${i}` }));
+    const res = await importGraph("u-olivia", acmeId, "too many", { ...nestedChain(1), groups });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("BAD_REQUEST");
+    expect(await snapshots.listSnapshots(acmeId)).toHaveLength(1);
+  });
+
+  it("rejects bodies over the byte limit with 413 and stores nothing", async () => {
+    const padding = "x".repeat(SNAPSHOT_LIMITS.bodyBytes);
+    const graph = { ...nestedChain(1), principals: [{ id: "u-0", kind: "user", displayName: padding }] };
+    for (const url of [`/workspaces/${acmeId}/snapshots`, `/workspaces/${acmeId}/imports/validate`]) {
+      const res = await post(url, "u-olivia", { label: "huge", graph });
+      expect(res.statusCode).toBe(413);
+      expect(res.json().error).toMatchObject({ code: "PAYLOAD_TOO_LARGE", limitBytes: SNAPSHOT_LIMITS.bodyBytes });
+    }
+    expect(await snapshots.listSnapshots(acmeId)).toHaveLength(1);
   });
 });

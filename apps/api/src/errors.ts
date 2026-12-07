@@ -2,6 +2,7 @@ import type { ValidationReport } from "@permitgraph/evaluator";
 
 export type ErrorCode =
   | "BAD_REQUEST"
+  | "PAYLOAD_TOO_LARGE"
   | "UNAUTHENTICATED"
   | "FORBIDDEN"
   | "NOT_FOUND"

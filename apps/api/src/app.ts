@@ -58,6 +58,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
       return reply.status(400).send(envelope("BAD_REQUEST", message));
     }
     const status = (error as { statusCode?: unknown }).statusCode;
+    if (status === 413) {
+      // Rejected by `bodyLimit` while reading, before anything is parsed or stored.
+      const limit = request.routeOptions.bodyLimit ?? app.initialConfig.bodyLimit;
+      return reply
+        .status(413)
+        .send(envelope("PAYLOAD_TOO_LARGE", `Request body is larger than ${limit} bytes`, { limitBytes: limit }));
+    }
     if (typeof status === "number" && status >= 400 && status < 500) {
       // Fastify's own client errors, e.g. malformed JSON or a wrong content type.
       return reply.status(status).send(envelope("BAD_REQUEST", (error as Error).message));

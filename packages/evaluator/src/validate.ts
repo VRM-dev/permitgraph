@@ -1,15 +1,19 @@
 import { policyProblems } from "./graph.js";
 import type { GraphErrorCode } from "./graph.js";
 import { PERMISSIONS } from "./model.js";
+import { measureNesting } from "./nesting.js";
 import type { GraphSnapshot, NodeKind } from "./model.js";
 
 export type IssueSeverity = "error" | "warning";
 
 export type GraphWarningCode = "DUPLICATE_MEMBERSHIP" | "DUPLICATE_GRANT";
 
+/** Errors raised only when the caller sets a limit; `buildGraph` itself has none. */
+export type GraphLimitCode = "NESTING_TOO_DEEP";
+
 export interface GraphIssue {
   severity: IssueSeverity;
-  code: GraphErrorCode | GraphWarningCode;
+  code: GraphErrorCode | GraphWarningCode | GraphLimitCode;
   /** The offending id or value. */
   ref: string;
   /** Location in the snapshot, e.g. `memberships[3].group`. */
@@ -31,6 +35,11 @@ export interface ValidationReport {
 export interface ValidateOptions {
   /** Upper bound on listed issues; counting continues past it. Default 100. */
   maxIssues?: number;
+  /**
+   * Most groups allowed on one membership chain (see `measureNesting`;
+   * every group of a cycle on the chain counts). Unset means no limit.
+   */
+  maxNestingDepth?: number;
 }
 
 /**
@@ -39,9 +48,17 @@ export interface ValidateOptions {
  * `valid` exactly when `buildGraph` accepts it; the error codes are the
  * `GraphError` codes `buildGraph` would throw. Duplicate edges are only
  * warnings: they are dropped during normalization.
+ *
+ * With `maxNestingDepth`, a snapshot whose group nesting is deeper is also
+ * invalid (`NESTING_TOO_DEEP`), so oversized graphs are refused before any
+ * per-principal traversal. Membership cycles are never an error.
  */
 export function validateSnapshot(snapshot: GraphSnapshot, options: ValidateOptions = {}): ValidationReport {
   const maxIssues = options.maxIssues ?? 100;
+  const { maxNestingDepth } = options;
+  if (maxNestingDepth !== undefined && (!Number.isInteger(maxNestingDepth) || maxNestingDepth < 1)) {
+    throw new RangeError(`maxNestingDepth must be a positive integer, got ${String(maxNestingDepth)}`);
+  }
   const errors: GraphIssue[] = [];
   const warnings: GraphIssue[] = [];
   const kinds = new Map<string, NodeKind>();
@@ -63,6 +80,7 @@ export function validateSnapshot(snapshot: GraphSnapshot, options: ValidateOptio
   }
 
   const seenMemberships = new Set<string>();
+  const groupParents = new Map<string, string[]>();
   snapshot.memberships.forEach((edge, i) => {
     let ok = true;
     if (kinds.get(edge.group) !== "group") {
@@ -75,6 +93,11 @@ export function validateSnapshot(snapshot: GraphSnapshot, options: ValidateOptio
       errors.push(issue("error", "UNKNOWN_MEMBER", edge.member, `memberships[${i}].member`, `Unknown member "${edge.member}"`));
     }
     if (!ok) return;
+    if (memberKind === "group") {
+      const parents = groupParents.get(edge.member);
+      if (parents) parents.push(edge.group);
+      else groupParents.set(edge.member, [edge.group]);
+    }
     const key = `${edge.member}\u0000${edge.group}`;
     if (seenMemberships.has(key)) {
       warnings.push(
@@ -125,6 +148,22 @@ export function validateSnapshot(snapshot: GraphSnapshot, options: ValidateOptio
     }
     policyIds.add(statement.id);
   });
+
+  if (maxNestingDepth !== undefined) {
+    const groupIds = [...kinds].filter(([, kind]) => kind === "group").map(([id]) => id);
+    const nesting = measureNesting(groupIds, groupParents);
+    if (nesting.depth > maxNestingDepth) {
+      errors.push(
+        issue(
+          "error",
+          "NESTING_TOO_DEEP",
+          nesting.deepestStart!,
+          "memberships",
+          `Group nesting is ${nesting.depth} groups deep starting at "${nesting.deepestStart}"; the limit is ${maxNestingDepth}`,
+        ),
+      );
+    }
+  }
 
   const all = [...errors, ...warnings];
   return {

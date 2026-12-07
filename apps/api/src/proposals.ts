@@ -12,7 +12,7 @@ import {
 } from "@permitgraph/evaluator";
 import { z } from "zod";
 import { HttpError } from "./errors.js";
-import { policySchema, snapshotHash } from "./snapshots.js";
+import { policySchema, SNAPSHOT_LIMITS, snapshotHash } from "./snapshots.js";
 
 export const PROPOSAL_LIMITS = { changes: 50, defaultRecords: 200, maxRecords: 1000 } as const;
 
@@ -56,14 +56,19 @@ export interface DryRunJson {
  * Dry run of a change proposal against one stored snapshot: the evaluator
  * applies the changes to a copy and compares decisions before and after.
  * The snapshot is immutable and nothing is stored. Changes that do not apply
- * are 422 `INVALID_PROPOSAL` with the evaluator's `reason` and `changeIndex`.
+ * are 422 `INVALID_PROPOSAL` with the evaluator's `reason` and `changeIndex`;
+ * so are proposals that would nest groups deeper than imports allow
+ * (`NESTING_TOO_DEEP`, `changeIndex` -1), refused before any evaluation.
  */
 export function dryRunProposal(snapshot: GraphSnapshot, body: DryRunBody): DryRunJson {
   // Zod leaves absent optional keys absent, so the parsed changes match ChangeOperation.
   const changes = body.changes as ChangeOperation[];
   let report: ImpactReport;
   try {
-    report = simulateChange(snapshot, changes, { maxRecords: body.maxRecords });
+    report = simulateChange(snapshot, changes, {
+      maxRecords: body.maxRecords,
+      maxNestingDepth: SNAPSHOT_LIMITS.nestingDepth,
+    });
   } catch (error) {
     if (error instanceof ProposalError) {
       throw new HttpError(422, "INVALID_PROPOSAL", error.message, { reason: error.code, changeIndex: error.index });

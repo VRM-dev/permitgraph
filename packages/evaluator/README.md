@@ -93,6 +93,11 @@ CF-20), the condition forms that are kept but never evaluated, and the
 statement forms an import refuses; `test/conformance.test.ts` checks the
 evaluator and that page against the same fixture.
 
+`docs/evaluator/bounds.md` covers how every traversal handles membership
+cycles, `measureNesting` and the `maxNestingDepth` option of
+`validateSnapshot`/`simulateChange`, the `EXPLAIN_LIMITS` on path search, and
+the API's import limits.
+
 ### Change proposals
 
 `applyChanges(snapshot, changes)` returns a copy of the snapshot with

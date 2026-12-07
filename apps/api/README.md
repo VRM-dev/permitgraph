@@ -47,8 +47,9 @@ There is no sign-in yet. During development the caller is identified by the
 A snapshot is a graph of principals, groups, membership edges, resources and
 optional grants (the `GraphSnapshot` shape from `@permitgraph/evaluator`). On
 import the API checks the shape and limits (10,000 nodes per kind, 50,000
-memberships, 100,000 grants, 8 MB body; `400` otherwise), then runs the
-evaluator's `validateSnapshot`. Every problem is reported at once, each with a
+memberships, 100,000 grants; `400` otherwise; bodies over 8 MiB get `413`
+`PAYLOAD_TOO_LARGE`), then runs the evaluator's `validateSnapshot` with a
+nesting limit of 32 groups per membership chain (`NESTING_TOO_DEEP`). Every problem is reported at once, each with a
 code, the offending id and a path such as `memberships[48].member`; any error
 (duplicate id, dangling edge, unknown permission) means `422` and nothing is
 stored. At most 100 issues are listed; the counts are always complete.
