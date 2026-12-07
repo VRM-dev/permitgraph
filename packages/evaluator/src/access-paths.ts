@@ -50,6 +50,20 @@ export interface ExplainOptions {
 
 const DEFAULTS = { maxPaths: 20, maxDepth: 32, maxSteps: 10_000 } as const;
 
+/**
+ * Largest values callers may ask for. The path walk recurses once per group
+ * on a chain, so `maxDepth` also bounds the call stack.
+ */
+export const EXPLAIN_LIMITS = { maxPaths: 1_000, maxDepth: 256, maxSteps: 1_000_000 } as const;
+
+function bounded(name: keyof typeof EXPLAIN_LIMITS, value: number | undefined, min: number): number {
+  const v = value ?? DEFAULTS[name];
+  if (!Number.isInteger(v) || v < min || v > EXPLAIN_LIMITS[name]) {
+    throw new RangeError(`${name} must be an integer from ${min} to ${EXPLAIN_LIMITS[name]}, got ${String(value)}`);
+  }
+  return v;
+}
+
 function rank(permission: Permission): number {
   return PERMISSIONS.indexOf(permission);
 }
@@ -63,7 +77,8 @@ function rank(permission: Permission): number {
  *
  * `effective` and `outcome` come from plain reachability, so they are exact
  * even when the path list is truncated. Unknown ids throw a GraphError
- * (`UNKNOWN_SUBJECT` / `UNKNOWN_RESOURCE`).
+ * (`UNKNOWN_SUBJECT` / `UNKNOWN_RESOURCE`); options outside
+ * `EXPLAIN_LIMITS` throw a RangeError.
  */
 export function explainAccess(
   graph: AccessGraph,
@@ -82,9 +97,9 @@ export function explainAccess(
   if (permission !== undefined && !(PERMISSIONS as readonly string[]).includes(permission)) {
     throw new GraphError("INVALID_PERMISSION", String(permission), `Unsupported permission "${String(permission)}"`);
   }
-  const maxPaths = options.maxPaths ?? DEFAULTS.maxPaths;
-  const maxDepth = options.maxDepth ?? DEFAULTS.maxDepth;
-  const maxSteps = options.maxSteps ?? DEFAULTS.maxSteps;
+  const maxPaths = bounded("maxPaths", options.maxPaths, 0);
+  const maxDepth = bounded("maxDepth", options.maxDepth, 1);
+  const maxSteps = bounded("maxSteps", options.maxSteps, 1);
   const minRank = permission === undefined ? 0 : rank(permission);
 
   const grantsHere = (holder: string): Grant[] =>

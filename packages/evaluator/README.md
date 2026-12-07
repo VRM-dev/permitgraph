@@ -88,6 +88,16 @@ instead of a guess: a conditional deny on access nobody has anyway is still
 `DENY`. `UNKNOWN` means "the snapshot does not say"; it is never reported as
 `DENY`, because a reviewer must not read missing policy data as a refusal.
 
+`docs/evaluator/conformance.md` lists the conformance cases (CF-01 to
+CF-20), the condition forms that are kept but never evaluated, and the
+statement forms an import refuses; `test/conformance.test.ts` checks the
+evaluator and that page against the same fixture.
+
+`docs/evaluator/bounds.md` covers how every traversal handles membership
+cycles, `measureNesting` and the `maxNestingDepth` option of
+`validateSnapshot`/`simulateChange`, the `EXPLAIN_LIMITS` on path search, and
+the API's import limits.
+
 ### Change proposals
 
 `applyChanges(snapshot, changes)` returns a copy of the snapshot with
@@ -110,6 +120,29 @@ with the before and after decision. `summary` totals are complete even when
 `records` is capped (default 500). Only principals are reported; a principal
 is compared on the resources held by groups it joins or leaves and on the
 resource of any changed grant or statement whose subject it reaches.
+
+### Broad-grant findings
+
+`findBroadGrants(graph, options?)` checks every grant against two rules and
+returns a report with the rules (descriptions filled in with the thresholds
+used), the assumptions they rest on and the findings:
+
+| Rule | Name | Flags | Severity |
+|---|---|---|---|
+| `PG-F001` | Broad audience | A grant reaching at least `minPrincipals` (10) principals and at least `minShare` (0.25) of all principals | admin high, write medium, read low |
+| `PG-F002` | Admin for many | An admin grant reaching at least `adminMinPrincipals` (5) principals | high |
+
+Each finding has a stable `id` (`<rule>:<grant edge id>`), its `ruleId`, the
+ids of the assumptions that rule depends on, a one-sentence `summary` and
+`evidence`: principals reached (users/services, share of the snapshot), groups
+traversed, deepest membership chain, how many principals rely on this grant
+alone and how many another grant on the resource already covers, how many an
+unconditional deny statement blocks and how many a conditional one might
+block (conditions are not evaluated), and up to `maxSamples` (10) principals
+with their shortest membership chain, reliant ones first. Findings are sorted
+by severity, then audience size, and do not depend on the snapshot's array
+order. A finding is a prompt for review, not a verdict: the snapshot has no
+usage data, so a broad grant may be intended.
 
 Tests use two synthetic snapshots: `test/fixtures/tiny-org.ts` and the
 40-identity `test/fixtures/sample-org.ts` (34 users, 6 service accounts,

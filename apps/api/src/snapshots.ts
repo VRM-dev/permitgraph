@@ -16,10 +16,18 @@ export const SNAPSHOT_LIMITS = {
   memberships: 50_000,
   grants: 100_000,
   policies: 10_000,
+  /**
+   * Most groups on one membership chain (cycles count every group in them).
+   * Matches the evaluator's default path depth, so access paths are never
+   * cut short by nesting alone, and bounds the chains kept as evidence.
+   */
+  nestingDepth: 32,
   /** Issues listed in a validation report; the totals are always complete. */
   reportIssues: 100,
   bodyBytes: 8 * 1024 * 1024,
 } as const;
+
+const IMPORT_CHECKS = { maxIssues: SNAPSHOT_LIMITS.reportIssues, maxNestingDepth: SNAPSHOT_LIMITS.nestingDepth } as const;
 
 const nodeId = z.string().min(1).max(200);
 const displayName = z.string().max(200).optional();
@@ -85,7 +93,7 @@ export interface ImportReport extends ValidationReport {
  * and content hash of its normalized form. Never stores anything.
  */
 export function checkImport(graph: GraphSnapshot): ImportReport {
-  const report = validateSnapshot(graph, { maxIssues: SNAPSHOT_LIMITS.reportIssues });
+  const report = validateSnapshot(graph, IMPORT_CHECKS);
   if (!report.valid) return report;
   const prepared = normalize(graph);
   return { ...report, counts: prepared.counts, contentHash: prepared.contentHash };
@@ -99,7 +107,7 @@ export function checkImport(graph: GraphSnapshot): ImportReport {
  * with the full report instead of storing anything the evaluator would refuse.
  */
 export function prepareSnapshot(graph: GraphSnapshot): PreparedSnapshot {
-  const report = validateSnapshot(graph, { maxIssues: SNAPSHOT_LIMITS.reportIssues });
+  const report = validateSnapshot(graph, IMPORT_CHECKS);
   if (!report.valid) throw new InvalidSnapshotError(report);
   return normalize(graph);
 }

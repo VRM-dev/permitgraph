@@ -2,6 +2,7 @@ import { evaluateAccess } from "./decide.js";
 import { buildGraph, policyProblems } from "./graph.js";
 import type { AccessGraph } from "./graph.js";
 import { PERMISSIONS } from "./model.js";
+import { measureNesting } from "./nesting.js";
 import type { Grant, GraphSnapshot, MembershipEdge, NodeKind, Permission, PolicyStatement } from "./model.js";
 import type { AccessDecision, Decision, DecisionReason } from "./decide.js";
 
@@ -34,7 +35,9 @@ export type ProposalErrorCode =
   /** An addition repeats a membership, grant or policy id that is already there. */
   | "CHANGE_ALREADY_PRESENT"
   /** An addition would make the snapshot invalid (unknown ids, permission, effect, condition). */
-  | "INVALID_CHANGE";
+  | "INVALID_CHANGE"
+  /** The resulting snapshot nests groups deeper than `SimulateOptions.maxNestingDepth`. */
+  | "NESTING_TOO_DEEP";
 
 export class ProposalError extends Error {
   readonly code: ProposalErrorCode;
@@ -214,6 +217,12 @@ export interface ImpactReport {
 export interface SimulateOptions {
   /** Most records listed. Default 500. */
   maxRecords?: number;
+  /**
+   * Refuse proposals whose resulting snapshot nests groups deeper than this
+   * (see `measureNesting`), before any decision is evaluated. Unset means
+   * no limit.
+   */
+  maxNestingDepth?: number;
 }
 
 /**
@@ -237,6 +246,16 @@ export function simulateChange(
   const after = applyChanges(snapshot, changes);
   const beforeGraph = buildGraph(snapshot);
   const afterGraph = buildGraph(after);
+  if (options.maxNestingDepth !== undefined) {
+    const nesting = measureNesting(afterGraph.groups.keys(), afterGraph.groupsOf);
+    if (nesting.depth > options.maxNestingDepth) {
+      throw new ProposalError(
+        "NESTING_TOO_DEEP",
+        -1,
+        `After these changes group nesting is ${nesting.depth} groups deep starting at "${nesting.deepestStart}"; the limit is ${options.maxNestingDepth}`,
+      );
+    }
+  }
 
   const touched = touchedSubjectsByResource(changes, beforeGraph);
   const heldBefore = resourcesHeldBy(beforeGraph);

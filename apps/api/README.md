@@ -32,6 +32,7 @@ don't reveal anything across tenants.
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/nodes` | Node search: `q`, `kind`, `type`, `limit` (≤100, default 25), `offset` |
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/nodes/:nodeId` | One node with its incoming and outgoing edges |
 | GET | `/workspaces/:workspaceId/snapshots/:snapshotId/access` | Access paths: `subject`, `resource`, `permission` (optional), `limit` (≤50, default 20) |
+| GET | `/workspaces/:workspaceId/snapshots/:snapshotId/findings` | Broad-grant findings: `minPrincipals`, `minShare`, `adminMinPrincipals`, `samples` (≤100), `rule`, `severity` |
 | POST | `/workspaces/:workspaceId/snapshots/:snapshotId/proposals/dry-run` | `{ changes, maxRecords? }`; any member; before/after impact of a change proposal, stores nothing; `422 INVALID_PROPOSAL` |
 
 Errors use one envelope: `{ "error": { "code": "...", "message": "..." } }`.
@@ -46,8 +47,9 @@ There is no sign-in yet. During development the caller is identified by the
 A snapshot is a graph of principals, groups, membership edges, resources and
 optional grants (the `GraphSnapshot` shape from `@permitgraph/evaluator`). On
 import the API checks the shape and limits (10,000 nodes per kind, 50,000
-memberships, 100,000 grants, 8 MB body; `400` otherwise), then runs the
-evaluator's `validateSnapshot`. Every problem is reported at once, each with a
+memberships, 100,000 grants; `400` otherwise; bodies over 8 MiB get `413`
+`PAYLOAD_TOO_LARGE`), then runs the evaluator's `validateSnapshot` with a
+nesting limit of 32 groups per membership chain (`NESTING_TOO_DEEP`). Every problem is reported at once, each with a
 code, the offending id and a path such as `memberships[48].member`; any error
 (duplicate id, dangling edge, unknown permission) means `422` and nothing is
 stored. At most 100 issues are listed; the counts are always complete.
@@ -203,3 +205,30 @@ principals, resources and decisions were compared, `nodes` gives labels and
 A change that does not apply is `422 INVALID_PROPOSAL` with `reason`
 (`CHANGE_TARGET_MISSING`, `CHANGE_ALREADY_PRESENT`, `INVALID_CHANGE`) and the
 zero-based `changeIndex`. Proposals are not stored yet.
+
+## Broad-grant findings
+
+`GET …/snapshots/:snapshotId/findings` runs the evaluator's broad-grant rules
+on one snapshot (see the evaluator README for the rules and evidence):
+
+```
+{ "snapshotId": "…",
+  "options": { "minPrincipals": 10, "minShare": 0.25, "adminMinPrincipals": 5, "maxSamples": 10 },
+  "rules": [{ "id": "PG-F001", "name": "Broad audience", "description": "…", "assumptions": ["SNAPSHOT_MEMBERSHIP_ONLY", …] }, …],
+  "assumptions": [{ "id": "SNAPSHOT_MEMBERSHIP_ONLY", "text": "…" }, …],
+  "findings": [{ "id": "PG-F001:grant:write:g-platform->repo-infra", "ruleId": "PG-F001", "severity": "medium",
+                 "grant": { … }, "grantEdgeId": "grant:write:g-platform->repo-infra", "summary": "…",
+                 "evidence": { "principals": 2, "reliantPrincipals": 2, "samples": [ … ], … },
+                 "assumptions": [ … ] }],
+  "summary": { "grantsChecked": 4, "findings": 1, "bySeverity": { … }, "byRule": { … } },
+  "totalFindings": 1, "nodes": [ … ] }
+```
+
+- Thresholds are query parameters (`minPrincipals`, `minShare` 0–1,
+  `adminMinPrincipals`, `samples` 0–100); the ones used are echoed in
+  `options` and in each rule's description. Invalid values are `400`.
+- `rule` and `severity` narrow `findings`; `summary` and `totalFindings`
+  still count every finding.
+- Every finding names its rule and the assumptions behind it, both defined in
+  the same response. `nodes` labels every id the findings mention.
+- Viewers can use it; other workspaces' snapshots are `404`. Nothing is stored.

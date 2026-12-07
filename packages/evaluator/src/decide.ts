@@ -139,9 +139,13 @@ export function evaluateAccess(
 
   if (allowedWithoutConditions) {
     const path = grants.paths[0];
+    // A grant can be reachable while no path is listed: the walk stops at
+    // `maxDepth`/`maxSteps` (and lists none with `maxPaths: 0`).
     const explanation = path
       ? `"${subject}" has ${path.grant.permission} on "${resource}" through a grant to "${path.grant.subject}"${through(path.via)}.`
-      : `Policy "${allows[0]!.id}" allows ${allows[0]!.permission} on "${resource}" to "${allows[0]!.subject}"${through(allows[0]!.via)}.`;
+      : granted
+        ? `"${subject}" has ${grants.effective} on "${resource}" through a grant; its membership chain is longer than the path search follows, so no path is listed.`
+        : `Policy "${allows[0]!.id}" allows ${allows[0]!.permission} on "${resource}" to "${allows[0]!.subject}"${through(allows[0]!.via)}.`;
     return {
       ...base,
       decision: "ALLOW",
