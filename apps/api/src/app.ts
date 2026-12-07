@@ -15,6 +15,7 @@ import { can, type Action } from "./roles.js";
 import type { SnapshotStore } from "./snapshot-store.js";
 import { accessPaths, accessQuerySchema } from "./access-paths.js";
 import { NormalizedGraphCache, nodeNeighbourhood, searchNodes, searchQuerySchema } from "./graph-search.js";
+import { broadGrantFindings, findingsQuerySchema } from "./findings.js";
 import { dryRunBody, dryRunProposal } from "./proposals.js";
 import { checkImport, importSnapshotBody, prepareSnapshot, SNAPSHOT_LIMITS, validateImportBody } from "./snapshots.js";
 import type { WorkspaceStore } from "./store.js";
@@ -242,6 +243,20 @@ export function buildApp(options: AppOptions): FastifyInstance {
     const { snapshot, graph } = await readGraph(request, workspaceId, snapshotId);
     const access = graphCache.accessGraph(snapshot.id, snapshot.graph);
     return { snapshotId: snapshot.id, ...accessPaths(graph, access, query) };
+  });
+
+  /**
+   * Broad-grant findings: grants that reach many principals, each with the
+   * rule that flagged it, the assumptions behind that rule and evidence
+   * (audience, membership chains, who has no other grant). Thresholds are
+   * query parameters; any member may read them.
+   */
+  app.get("/workspaces/:workspaceId/snapshots/:snapshotId/findings", async (request) => {
+    const { workspaceId, snapshotId } = snapshotParams.parse(request.params);
+    const query = findingsQuerySchema.parse(request.query);
+    const { snapshot, graph } = await readGraph(request, workspaceId, snapshotId);
+    const access = graphCache.accessGraph(snapshot.id, snapshot.graph);
+    return { snapshotId: snapshot.id, ...broadGrantFindings(graph, access, query) };
   });
 
   /**

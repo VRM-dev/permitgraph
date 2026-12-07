@@ -35,3 +35,17 @@ export type {
   ProposalErrorCode,
   SimulateOptions,
 } from "./proposals.js";
+export { DEFAULT_FINDING_OPTIONS, FINDING_ASSUMPTIONS, findBroadGrants, resolveFindingOptions } from "./findings.js";
+export type {
+  AudienceSample,
+  Finding,
+  FindingAssumption,
+  FindingAssumptionId,
+  FindingEvidence,
+  FindingOptions,
+  FindingReport,
+  FindingRule,
+  FindingRuleId,
+  FindingSeverity,
+  ResolvedFindingOptions,
+} from "./findings.js";
