@@ -381,7 +381,9 @@ function summarize(ruleId: FindingRuleId, grant: Grant, e: FindingEvidence): str
   const reliance =
     e.reliantPrincipals === e.principals
       ? "none of them has another grant for it"
-      : `${e.reliantPrincipals} of them have no other grant for it`;
+      : e.reliantPrincipals === 0
+        ? "every one of them has another grant for it"
+        : `${e.reliantPrincipals} of them have no other grant for it`;
   const head =
     ruleId === "PG-F002"
       ? `Admin on "${grant.resource}" granted to ${who} reaches ${reach}`
