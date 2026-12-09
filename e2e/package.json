@@ -1,0 +1,17 @@
+{
+  "name": "@permitgraph/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end walkthrough of the built API and web app against PostgreSQL",
+  "type": "module",
+  "scripts": {
+    "e2e": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@permitgraph/evaluator": "workspace:*",
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}

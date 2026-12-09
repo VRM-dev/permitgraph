@@ -17,6 +17,9 @@ don't reveal anything across tenants.
 
 ## Endpoints
 
+The full reference (roles per route, error codes with their extra fields) is
+[docs/api.md](../../docs/api.md).
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/health` | No authentication |
