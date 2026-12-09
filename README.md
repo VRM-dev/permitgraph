@@ -72,7 +72,7 @@ flowchart LR
 | Week 2 | **Graph** — Normalize nodes and edges, validate graph imports, add graph search, add graph explorer, add access-path inspector | ✅ Done |
 | Week 3 | **Policy** — Add allow, deny and unknown precedence, add change proposals with dry-run evaluation, show before/after diffs | ✅ Done |
 | Week 4 | **Findings & conformance** — Flag broad grants with evidence, bound traversal and handle cycles and oversized imports | ✅ Done |
-| Week 5 | **Release** — Benchmark larger graphs, package containers and document operations, add end-to-end tests and API docs | Planned |
+| Week 5 | **Release** — Benchmark larger graphs, package containers and document operations, add end-to-end tests and API docs | ✅ Done |
 
 ## Getting started
 
@@ -81,8 +81,9 @@ The repository is a pnpm workspace (Node 22, see `.nvmrc`):
 | Package | Contents |
 |---|---|
 | [`packages/evaluator`](packages/evaluator/README.md) | Standalone graph evaluator, no I/O |
-| [`apps/api`](apps/api/README.md) | Fastify API with Prisma: workspaces, roles, immutable snapshots, graph search, synthetic seed |
-| [`apps/web`](apps/web/README.md) | Next.js UI: workspaces, snapshots and a graph explorer |
+| [`apps/api`](apps/api/README.md) | Fastify API with Prisma: workspaces, roles, immutable snapshots, graph search, access paths, findings, change dry runs, synthetic seed |
+| [`apps/web`](apps/web/README.md) | Next.js UI: workspaces, snapshots, graph explorer, access-path inspector and change preview |
+| `e2e` | End-to-end walkthrough of the built API and web app against PostgreSQL ([docs/api.md](docs/api.md#end-to-end-tests)) |
 
 ```sh
 pnpm install
@@ -90,4 +91,26 @@ pnpm lint && pnpm typecheck && pnpm test
 docker compose up -d postgres   # local PostgreSQL for the API, see apps/api/README.md
 pnpm --filter @permitgraph/api dev   # API on :3001
 pnpm --filter @permitgraph/web dev   # UI on http://localhost:3000
+DATABASE_URL=postgresql://permitgraph:permitgraph@127.0.0.1:5432/permitgraph pnpm e2e   # build + end-to-end tests
 ```
+
+## Containers
+
+The root `Dockerfile` builds an `api` and a `web` image; Compose runs them
+with PostgreSQL under the `app` profile, applying migrations and the
+synthetic demo data first:
+
+```sh
+pnpm app:up     # API on http://127.0.0.1:3001, UI on http://127.0.0.1:3000
+pnpm app:down
+```
+
+There is no sign-in yet, so keep both ports private. Configuration, start
+order, migrations, health checks, limits and backups are described in
+[docs/operations.md](docs/operations.md).
+
+## Documentation
+
+- [API reference](docs/api.md): every route, role and error code, and how to reproduce a decision and an impact diff
+- [Operations](docs/operations.md): container images, configuration, migrations, health, limits, backups
+- [Evaluator performance](docs/evaluator/performance.md), [bounds](docs/evaluator/bounds.md) and [conformance](docs/evaluator/conformance.md)

@@ -53,3 +53,76 @@ jobs:
           test -f packages/evaluator/dist/index.js && test -f packages/evaluator/dist/index.d.ts
           test -f apps/api/dist/server.js && test -f apps/api/dist/app.js
           test -f apps/web/.next/BUILD_ID
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: permitgraph
+          POSTGRES_PASSWORD: permitgraph
+          POSTGRES_DB: permitgraph
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U permitgraph"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://permitgraph:permitgraph@127.0.0.1:5432/permitgraph
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      # Builds every package, then migrates, seeds and runs the walkthrough
+      # against the built API and `next start`.
+      - name: End-to-end walkthrough
+        run: pnpm e2e
+
+      # Each run creates its own workspace, so a second run on the same
+      # database must pass too.
+      - name: Rerun on the same database
+        run: pnpm --filter @permitgraph/e2e e2e
+
+  containers:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose --profile app build
+
+      - name: Start PostgreSQL, migrations, API and web
+        run: docker compose --profile app up -d --wait api web
+
+      - name: Smoke checks
+        run: |
+          curl -fsS http://127.0.0.1:3001/health
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS -H 'x-permitgraph-user: u-vera' http://127.0.0.1:3001/workspaces | grep -q '"acme"'
+          curl -fsS -o /dev/null http://127.0.0.1:3000/
+          # Migrations and the demo seed are idempotent: a second run changes nothing.
+          docker compose --profile app run --rm migrate | tee /tmp/reseed.log
+          grep -q '0 new workspaces, 0 new snapshots' /tmp/reseed.log
+
+      - name: Container logs
+        if: failure()
+        run: docker compose --profile app logs
+
+      - name: Stop
+        if: always()
+        run: docker compose --profile app down -v

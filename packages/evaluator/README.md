@@ -98,6 +98,11 @@ cycles, `measureNesting` and the `maxNestingDepth` option of
 `validateSnapshot`/`simulateChange`, the `EXPLAIN_LIMITS` on path search, and
 the API's import limits.
 
+`docs/evaluator/performance.md` records graph sizes, run times and known
+limits on synthetic organizations up to the API import limits. Reproduce it
+with `pnpm --filter @permitgraph/evaluator bench` (`bench/run.ts`; the
+deterministic generator is `bench/synthetic-org.ts`).
+
 ### Change proposals
 
 `applyChanges(snapshot, changes)` returns a copy of the snapshot with

@@ -216,6 +216,16 @@ export function findBroadGrants(graph: AccessGraph, options: FindingOptions = {}
     }
     return audience;
   };
+  // Audience facts that only depend on the subject, shared by its grants.
+  const stats = new Map<string, AudienceStats>();
+  const statsOf = (subject: string) => {
+    let s = stats.get(subject);
+    if (!s) {
+      s = audienceStats(graph, audienceOf(subject));
+      stats.set(subject, s);
+    }
+    return s;
+  };
 
   const findings: Finding[] = [];
   let grantsChecked = 0;
@@ -236,7 +246,7 @@ export function findBroadGrants(graph: AccessGraph, options: FindingOptions = {}
       }
       if (matched.length === 0) continue;
 
-      const evidence = buildEvidence(graph, grant, audience, grants, audienceOf, totalPrincipals, o.maxSamples);
+      const evidence = buildEvidence(graph, grant, audience, grants, audienceOf, statsOf, totalPrincipals, o.maxSamples);
       const edgeId = grantEdgeId(grant.subject, grant.resource, grant.permission);
       for (const { ruleId, severity } of matched) {
         findings.push({
@@ -276,38 +286,14 @@ export function findBroadGrants(graph: AccessGraph, options: FindingOptions = {}
   };
 }
 
-function buildEvidence(
-  graph: AccessGraph,
-  grant: Grant,
-  audience: Map<string, string[]>,
-  grantsOnResource: readonly Grant[],
-  audienceOf: (subject: string) => Map<string, string[]>,
-  totalPrincipals: number,
-  maxSamples: number,
-): FindingEvidence {
-  const level = PERMISSIONS.indexOf(grant.permission);
+interface AudienceStats {
+  users: number;
+  services: number;
+  maxDepth: number;
+  groupsTraversed: number;
+}
 
-  const covered = new Set<string>();
-  for (const other of grantsOnResource) {
-    if (other === grant || PERMISSIONS.indexOf(other.permission) < level) continue;
-    for (const principal of audienceOf(other.subject).keys()) {
-      if (audience.has(principal)) covered.add(principal);
-    }
-  }
-
-  // A deny covers its level and the stronger ones, so it blocks this grant's
-  // permission when its own level is the same or weaker.
-  const denied = new Set<string>();
-  const maybeDenied = new Set<string>();
-  for (const statement of graph.policiesOn.get(grant.resource) ?? []) {
-    if (statement.effect !== "deny" || PERMISSIONS.indexOf(statement.permission) > level) continue;
-    const target = statement.condition === undefined ? denied : maybeDenied;
-    for (const principal of audienceOf(statement.subject).keys()) {
-      if (audience.has(principal)) target.add(principal);
-    }
-  }
-  for (const principal of denied) maybeDenied.delete(principal);
-
+function audienceStats(graph: AccessGraph, audience: ReadonlyMap<string, string[]>): AudienceStats {
   let users = 0;
   let services = 0;
   let maxDepth = 0;
@@ -318,16 +304,59 @@ function buildEvidence(
     maxDepth = Math.max(maxDepth, via.length - 1);
     for (const node of via) if (graph.groups.has(node)) groups.add(node);
   }
+  return { users, services, maxDepth, groupsTraversed: groups.size };
+}
 
-  const samples = [...audience.entries()]
-    .map(([principal, via]): AudienceSample => ({
-      principal,
-      kind: graph.principals.get(principal)!.kind,
-      via,
-      coveredElsewhere: covered.has(principal),
-    }))
-    .sort((a, b) => Number(a.coveredElsewhere) - Number(b.coveredElsewhere) || compare(a.principal, b.principal))
-    .slice(0, maxSamples);
+/** Adds every principal in both audiences to `target`, walking the smaller one. */
+function addShared(
+  target: Set<string>,
+  audience: ReadonlyMap<string, string[]>,
+  other: ReadonlyMap<string, string[]>,
+): void {
+  const [small, large] = other.size < audience.size ? [other, audience] : [audience, other];
+  for (const principal of small.keys()) if (large.has(principal)) target.add(principal);
+}
+
+function buildEvidence(
+  graph: AccessGraph,
+  grant: Grant,
+  audience: Map<string, string[]>,
+  grantsOnResource: readonly Grant[],
+  audienceOf: (subject: string) => Map<string, string[]>,
+  statsOf: (subject: string) => AudienceStats,
+  totalPrincipals: number,
+  maxSamples: number,
+): FindingEvidence {
+  const level = PERMISSIONS.indexOf(grant.permission);
+
+  const covered = new Set<string>();
+  for (const other of grantsOnResource) {
+    if (other === grant || PERMISSIONS.indexOf(other.permission) < level) continue;
+    addShared(covered, audience, audienceOf(other.subject));
+  }
+
+  // A deny covers its level and the stronger ones, so it blocks this grant's
+  // permission when its own level is the same or weaker.
+  const denied = new Set<string>();
+  const maybeDenied = new Set<string>();
+  for (const statement of graph.policiesOn.get(grant.resource) ?? []) {
+    if (statement.effect !== "deny" || PERMISSIONS.indexOf(statement.permission) > level) continue;
+    addShared(statement.condition === undefined ? denied : maybeDenied, audience, audienceOf(statement.subject));
+  }
+  for (const principal of denied) maybeDenied.delete(principal);
+
+  const { users, services, maxDepth, groupsTraversed } = statsOf(grant.subject);
+
+  // The audience is in principal id order, so reliant principals in that
+  // order followed by covered ones is the sample order without sorting.
+  const samples: AudienceSample[] = [];
+  for (const wantCovered of [false, true]) {
+    for (const [principal, via] of audience) {
+      if (samples.length >= maxSamples) break;
+      if (covered.has(principal) !== wantCovered) continue;
+      samples.push({ principal, kind: graph.principals.get(principal)!.kind, via, coveredElsewhere: wantCovered });
+    }
+  }
 
   return {
     principals: audience.size,
@@ -335,7 +364,7 @@ function buildEvidence(
     services,
     share: totalPrincipals === 0 ? 0 : Math.round((audience.size / totalPrincipals) * 10_000) / 10_000,
     totalPrincipals,
-    groupsTraversed: groups.size,
+    groupsTraversed,
     maxDepth,
     reliantPrincipals: audience.size - covered.size,
     coveredElsewhere: covered.size,
