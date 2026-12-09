@@ -91,3 +91,23 @@ docker compose up -d postgres   # local PostgreSQL for the API, see apps/api/REA
 pnpm --filter @permitgraph/api dev   # API on :3001
 pnpm --filter @permitgraph/web dev   # UI on http://localhost:3000
 ```
+
+## Containers
+
+The root `Dockerfile` builds an `api` and a `web` image; Compose runs them
+with PostgreSQL under the `app` profile, applying migrations and the
+synthetic demo data first:
+
+```sh
+pnpm app:up     # API on http://127.0.0.1:3001, UI on http://127.0.0.1:3000
+pnpm app:down
+```
+
+There is no sign-in yet, so keep both ports private. Configuration, start
+order, migrations, health checks, limits and backups are described in
+[docs/operations.md](docs/operations.md).
+
+## Documentation
+
+- [Operations](docs/operations.md): container images, configuration, migrations, health, limits, backups
+- [Evaluator performance](docs/evaluator/performance.md), [bounds](docs/evaluator/bounds.md) and [conformance](docs/evaluator/conformance.md)

@@ -53,3 +53,34 @@ jobs:
           test -f packages/evaluator/dist/index.js && test -f packages/evaluator/dist/index.d.ts
           test -f apps/api/dist/server.js && test -f apps/api/dist/app.js
           test -f apps/web/.next/BUILD_ID
+
+  containers:
+    name: Container images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose --profile app build
+
+      - name: Start PostgreSQL, migrations, API and web
+        run: docker compose --profile app up -d --wait api web
+
+      - name: Smoke checks
+        run: |
+          curl -fsS http://127.0.0.1:3001/health
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS -H 'x-permitgraph-user: u-vera' http://127.0.0.1:3001/workspaces | grep -q '"acme"'
+          curl -fsS -o /dev/null http://127.0.0.1:3000/
+          # Migrations and the demo seed are idempotent: a second run changes nothing.
+          docker compose --profile app run --rm migrate | tee /tmp/reseed.log
+          grep -q '0 new workspaces, 0 new snapshots' /tmp/reseed.log
+
+      - name: Container logs
+        if: failure()
+        run: docker compose --profile app logs
+
+      - name: Stop
+        if: always()
+        run: docker compose --profile app down -v

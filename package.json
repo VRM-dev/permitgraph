@@ -10,7 +10,9 @@
     "build": "pnpm -r build",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "app:up": "docker compose --profile app up -d --build --wait api web",
+    "app:down": "docker compose --profile app down"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
